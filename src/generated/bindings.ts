@@ -167,6 +167,12 @@ export const commands = {
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
 	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
+	/**
+	 * Queue full-text translation for several papers at once without cancelling
+	 * active work or re-parsing layout. Runs on the normal lane so a batch never
+	 * preempts a translation started from the reader; the background cap applies.
+	 */
+	jobLayoutTranslateEnqueueMany: (args: JobLayoutTranslateEnqueueManyArgs, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue_many", { args }, options)),
 	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
 	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
@@ -5883,6 +5889,11 @@ export type JobLayoutTranslateEnqueueArgs_Serialize = {
 	 *  keeps that job's name.
 	 */
 	purpose: string | null,
+};
+
+export type JobLayoutTranslateEnqueueManyArgs = {
+	vaultPath: string,
+	paths: string[],
 };
 
 export type JobListArgs = JobListArgs_Serialize | JobListArgs_Deserialize;

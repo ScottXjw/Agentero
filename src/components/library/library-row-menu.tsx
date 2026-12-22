@@ -10,6 +10,7 @@ import {
 	Download,
 	FolderInput,
 	FolderOpen,
+	Languages,
 	Loader2,
 	MessageSquarePlus,
 	Pencil,
@@ -57,6 +58,7 @@ import {
 } from "@/lib/paper/export-prefs";
 import { downloadLibraryPaper } from "@/lib/paper/library-actions";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
+import { isTranslatableLibraryPaper } from "@/lib/paper/library-translate";
 import { notifyError } from "@/lib/platform/notify";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import {
@@ -131,6 +133,8 @@ export type LibraryRowMenuProps = {
 	onOpenPaper: (paper: PaperMetadata) => void;
 	onRefreshMetadata?: (paper: PaperMetadata) => void;
 	onReanalyzeLayout?: (papers: PaperLibraryRow[]) => void;
+	/** Queue full-text translation for the selected papers. */
+	onTranslateFullText?: (papers: PaperLibraryRow[]) => void;
 	/** Batch actions shared with the floating selection bar. */
 	onAddToChat: (papers: PaperLibraryRow[]) => void;
 	/** Open the "copy to folder" dialog for these papers. */
@@ -266,6 +270,7 @@ export function LibraryPaperMenuItems({
 		onOpenPaper,
 		onRefreshMetadata,
 		onReanalyzeLayout,
+		onTranslateFullText,
 		onAddToChat,
 		onCopyPapers,
 		onMovePapers,
@@ -296,9 +301,9 @@ export function LibraryPaperMenuItems({
 		const reanalyzable = selectedPapers.filter(
 			(paper) =>
 				Boolean(paperAbsPath(paper, vaultPath)) &&
-				!isMissingLocalPdf(paper) &&
-				paper.type !== "html",
+				isTranslatableLibraryPaper(paper),
 		);
+		const translatable = selectedPapers.filter(isTranslatableLibraryPaper);
 		return (
 			<>
 				<Label>
@@ -324,6 +329,12 @@ export function LibraryPaperMenuItems({
 					<Item onSelect={() => onReanalyzeLayout(reanalyzable)}>
 						<ScanText className="size-3.5" />
 						{t("papersLibrary.rowReanalyzeLayout")}
+					</Item>
+				) : null}
+				{canEditMeta && onTranslateFullText && translatable.length > 0 ? (
+					<Item onSelect={() => onTranslateFullText(translatable)}>
+						<Languages className="size-3.5" />
+						{t("papersLibrary.rowTranslateFullText")}
 					</Item>
 				) : null}
 				{canEditMeta && missing.length > 0 ? (
@@ -390,6 +401,12 @@ export function LibraryPaperMenuItems({
 				<Item onSelect={() => onReanalyzeLayout([p])}>
 					<ScanText className="size-3.5" />
 					{t("papersLibrary.rowReanalyzeLayout")}
+				</Item>
+			) : null}
+			{canEditMeta && onTranslateFullText && isTranslatableLibraryPaper(p) ? (
+				<Item onSelect={() => onTranslateFullText([p])}>
+					<Languages className="size-3.5" />
+					{t("papersLibrary.rowTranslateFullText")}
 				</Item>
 			) : null}
 			{canEditMeta && p.type === "html" ? (

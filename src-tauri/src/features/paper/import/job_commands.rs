@@ -304,9 +304,16 @@ pub async fn job_layout_translate_enqueue(
         Some("complete") => Some(serde_json::json!({ "purpose": "complete" })),
         _ => None,
     };
-    let (job, changed) =
-        enqueue_layout_translation(&center, vault, path, args.force, args.force_layout, purpose)
-            .await;
+    let (job, changed) = enqueue_layout_translation(
+        &center,
+        vault,
+        path,
+        JobLane::Focus,
+        args.force,
+        args.force_layout,
+        purpose,
+    )
+    .await;
     for snapshot in changed {
         emit_job_changed(&app, snapshot);
     }
@@ -317,10 +324,63 @@ pub async fn job_layout_translate_enqueue(
     Ok(center.snapshot(&job.id).await.unwrap_or(job))
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLayoutTranslateEnqueueManyArgs {
+    pub vault_path: String,
+    pub paths: Vec<String>,
+}
+
+/// Queue full-text translation for several papers at once without cancelling
+/// active work or re-parsing layout. Runs on the normal lane so a batch never
+/// preempts a translation started from the reader; the background cap applies.
+#[tauri::command]
+pub async fn job_layout_translate_enqueue_many(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobLayoutTranslateEnqueueManyArgs,
+) -> Result<u32, CommandError> {
+    let mut paths = std::collections::BTreeSet::new();
+    // Validate the whole selection before starting any work.
+    for path in args.paths {
+        match validate_job_paper(&args.vault_path, &path) {
+            Ok((_, path)) => {
+                paths.insert(path);
+            }
+            Err(error) => return Err(CommandError::from(error)),
+        }
+    }
+    let vault = try_vault!(&args.vault_path);
+    center.refresh_layout_backend().await;
+    let mut queued = 0u32;
+    for path in paths {
+        let (job, changed) = enqueue_layout_translation(
+            &center,
+            vault.clone(),
+            path,
+            JobLane::Normal,
+            false,
+            false,
+            None,
+        )
+        .await;
+        for snapshot in changed {
+            emit_job_changed(&app, snapshot);
+        }
+        emit_job_changed(&app, job);
+        queued += 1;
+    }
+    if queued > 0 {
+        center.drain_and_spawn(&app).await;
+    }
+    Ok(queued)
+}
+
 async fn enqueue_layout_translation(
     center: &JobCenter,
     vault: PathBuf,
     path: String,
+    lane: JobLane,
     force: bool,
     force_layout: bool,
     params: Option<serde_json::Value>,
@@ -356,7 +416,7 @@ async fn enqueue_layout_translation(
                 JobKind::LayoutTranslate,
                 vault,
                 path,
-                JobLane::Focus,
+                lane,
                 force,
                 None,
                 params,
@@ -367,7 +427,7 @@ async fn enqueue_layout_translation(
             .enqueue_layout_analyze(
                 vault.clone(),
                 path.clone(),
-                JobLane::Focus,
+                lane,
                 force_layout || readiness.force_layout_analysis(),
             )
             .await;
@@ -375,7 +435,7 @@ async fn enqueue_layout_translation(
             .enqueue_layout_translate_after(
                 vault,
                 path,
-                JobLane::Focus,
+                lane,
                 force,
                 JobId(layout.id.clone()),
                 params,
@@ -421,7 +481,8 @@ mod layout_translate_tests {
                 .await;
 
             let (translate, changed) =
-                enqueue_layout_translation(&center, vault, path, false, true, None).await;
+                enqueue_layout_translation(&center, vault, path, JobLane::Focus, false, true, None)
+                    .await;
             let layout = changed
                 .iter()
                 .find(|job| job.kind == JobKind::LayoutAnalyze && job.state == JobState::Queued)
@@ -498,7 +559,8 @@ mod layout_translate_tests {
         };
 
         let (replacement, changed) =
-            enqueue_layout_translation(&center, vault, path, false, true, None).await;
+            enqueue_layout_translation(&center, vault, path, JobLane::Focus, false, true, None)
+                .await;
         assert_ne!(replacement.id, translate.id);
         assert!(running.cancel_token.is_cancelled());
         assert_eq!(changed[0].id, translate.id);
@@ -521,7 +583,8 @@ mod layout_translate_tests {
         let translate = translate.unwrap();
 
         let (joined, changed) =
-            enqueue_layout_translation(&center, vault, path, false, false, None).await;
+            enqueue_layout_translation(&center, vault, path, JobLane::Focus, false, false, None)
+                .await;
         assert_eq!(joined.id, translate.id);
         assert!(changed.is_empty());
         assert_eq!(
@@ -541,6 +604,7 @@ mod layout_translate_tests {
             &center,
             vault.clone(),
             "papers/a".to_string(),
+            JobLane::Focus,
             false,
             false,
             Some(complete.clone()),
@@ -555,6 +619,7 @@ mod layout_translate_tests {
             &center,
             vault.clone(),
             "papers/a".to_string(),
+            JobLane::Focus,
             false,
             false,
             None,
@@ -575,6 +640,7 @@ mod layout_translate_tests {
             &center,
             vault.clone(),
             "papers/b".to_string(),
+            JobLane::Focus,
             false,
             false,
             None,
@@ -589,6 +655,7 @@ mod layout_translate_tests {
             &center,
             vault,
             "papers/b".to_string(),
+            JobLane::Focus,
             false,
             false,
             Some(complete),

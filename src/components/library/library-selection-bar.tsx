@@ -8,6 +8,7 @@ import {
 	CircleCheck,
 	Copy,
 	FolderInput,
+	Languages,
 	MessageSquarePlus,
 	Quote,
 	ScanText,
@@ -27,6 +28,7 @@ export function LibrarySelectionBar({
 	onCopy,
 	onMove,
 	onReanalyzeLayout,
+	onTranslateFullText,
 	onDelete,
 	onClear,
 }: {
@@ -39,6 +41,8 @@ export function LibrarySelectionBar({
 	onCopy?: () => void;
 	onMove?: () => void;
 	onReanalyzeLayout?: () => void;
+	/** Queue full-text translation for the selected papers with a local PDF. */
+	onTranslateFullText?: () => void;
 	onDelete: () => void;
 	onClear: () => void;
 }) {
@@ -88,6 +92,16 @@ export function LibrarySelectionBar({
 						label: t("papersLibrary.rowReanalyzeLayout"),
 						icon: <ScanText className="size-3.5" />,
 						onSelect: onReanalyzeLayout,
+					},
+				]
+			: []),
+		...(onTranslateFullText
+			? [
+					{
+						id: "translate-full-text",
+						label: t("papersLibrary.rowTranslateFullText"),
+						icon: <Languages className="size-3.5" />,
+						onSelect: onTranslateFullText,
 					},
 				]
 			: []),

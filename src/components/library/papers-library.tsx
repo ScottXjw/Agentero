@@ -56,7 +56,6 @@ import {
 	comparePaperRows,
 	getDateColumnFormat,
 	getProgressColumnShowText,
-	isMissingLocalPdf,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
@@ -118,6 +117,11 @@ import {
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
 import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
+import {
+	enqueueLibraryFullTextTranslation,
+	isTranslatableLibraryPaper,
+	papersUnderLibraryFolders,
+} from "@/lib/paper/library-translate";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import {
 	type ReadingState,
@@ -832,6 +836,26 @@ export function PapersLibrary({
 		[],
 	);
 
+	/**
+	 * Papers for a batch action, including those reached via selected folder
+	 * cards (recursive): the selection bar is shared by both row kinds.
+	 */
+	const collectActionPapers = useCallback(() => {
+		const selected = collectSelectedPapers();
+		const selectedFolders = folders.filter((folder) =>
+			selectedKeysRef.current.has(folderSelectionKey(folder.path)),
+		);
+		if (selectedFolders.length === 0) return selected;
+		const seen = new Set(selected);
+		for (const paper of papersUnderLibraryFolders(
+			scopedPapers,
+			selectedFolders,
+		)) {
+			seen.add(paper);
+		}
+		return [...seen];
+	}, [collectSelectedPapers, folders, scopedPapers]);
+
 	const updateSelectedFinished = useCallback(
 		(finished: boolean) => {
 			const paths = collectSelectedPapers()
@@ -1021,12 +1045,7 @@ export function PapersLibrary({
 	const reanalyzePapersLayout = useCallback(
 		async (papers: PaperLibraryRow[]) => {
 			if (!vaultPath) return;
-			const targets = papers.filter(
-				(paper) =>
-					Boolean(paper.path) &&
-					!isMissingLocalPdf(paper) &&
-					paper.type !== "html",
-			);
+			const targets = papers.filter(isTranslatableLibraryPaper);
 			if (targets.length === 0) {
 				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
 				return;
@@ -1066,6 +1085,34 @@ export function PapersLibrary({
 				});
 			} else if (missingPdf > 0 && queued === 0) {
 				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
+			}
+		},
+		[t, vaultPath],
+	);
+
+	const translatePapersFullText = useCallback(
+		async (papers: PaperLibraryRow[]) => {
+			if (!vaultPath) return;
+			try {
+				const { queued, targets } = await enqueueLibraryFullTextTranslation({
+					vaultPath,
+					papers,
+				});
+				if (targets === 0) {
+					notifyError(t("papersLibrary.translateFullTextMissingPdf"));
+					return;
+				}
+				if (queued === 1) {
+					notifySuccess(t("papersLibrary.translateFullTextQueued"));
+				} else if (queued > 1) {
+					notifySuccess(
+						t("papersLibrary.translateFullTextQueuedBatch", { count: queued }),
+					);
+				}
+			} catch (error: unknown) {
+				notifyError(t("papersLibrary.translateFullTextFailed"), {
+					description: errorText(error),
+				});
 			}
 		},
 		[t, vaultPath],
@@ -1656,9 +1703,15 @@ export function PapersLibrary({
 						onReanalyzeLayout={
 							canEditMeta
 								? () => {
-										const selected = collectSelectedPapers();
-										if (!selected.length) return;
-										void reanalyzePapersLayout(selected);
+										void reanalyzePapersLayout(collectActionPapers());
+										clearSelection();
+									}
+								: undefined
+						}
+						onTranslateFullText={
+							canEditMeta
+								? () => {
+										void translatePapersFullText(collectActionPapers());
 										clearSelection();
 									}
 								: undefined
@@ -1828,6 +1881,13 @@ export function PapersLibrary({
 						canEditMeta
 							? (papers) => {
 									void reanalyzePapersLayout(papers);
+								}
+							: undefined
+					}
+					onTranslateFullText={
+						canEditMeta
+							? (papers) => {
+									void translatePapersFullText(papers);
 								}
 							: undefined
 					}
